@@ -177,8 +177,8 @@ await bake({
 await bake({
   src: "ponte-carcavelos.glb",
   out: "ponte-carcavelos.glb",
-  simplifyRatio: 0.18,
-  simplifyError: 0.008,
+  simplifyRatio: 0.12,
+  simplifyError: 0.004,
   resmooth: true,
 });
 await bake({ src: "igreja-barrocas.glb", out: "igreja-barrocas.glb" });
