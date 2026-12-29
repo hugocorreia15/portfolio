@@ -3,468 +3,311 @@
 import { useEffect, useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
-import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
-import { getSurface } from "@/lib/textures";
-import { driveMaterial, getLampHaloMaterial, getLanternGlassMaterial } from "@/lib/nightMaterials";
-import { registerLamps } from "@/lib/lampLights";
 import { DAY } from "@/lib/daynight";
+import { registerLamps } from "@/lib/lampLights";
+import { MeshBuilder } from "@/lib/meshBuilder";
+import { beamAt, bulkhead, deck, hullAt, hullGeometry, hullTimber, lidGeometry, skinAt } from "@/lib/moliceiroHull";
+import { type BoatPalette, hullPaint, PALETTES } from "@/lib/moliceiroPaint";
+import { driveMaterial, getLampHaloMaterial, getLanternGlassMaterial } from "@/lib/nightMaterials";
+import { ball, person, strut } from "@/lib/scenery";
 
 /**
- * A moliceiro built from scratch: a lofted flat-bottomed hull with the tall
- * swan-neck bow and its scroll, the raised stern, painted panels fore and aft,
- * the lug sail, rudder and the boatman with his pole. ~3k triangles, shared
- * between all boats; each palette gets its own painted hull.
+ * A moliceiro: the painted hull with its hooked prow, decks, ribs and rigging,
+ * a hold full of moliço with the rakes that gathered it, the lug sail, the
+ * great rudder with its painted roundel, and the boatman with his pole.
+ * All that is fixed to the hull is one mesh besides the paintwork and the sail.
  *
- * Built along +x (bow) — wrap in rotation-y = -π/2 for the +z-forward boats.
+ * Built along +x (bow) — wrapped in rotation-y = -π/2 for the +z-forward boats.
  */
 
-export const BOAT_LENGTH = 7.2;
-const L = BOAT_LENGTH;
-const SECTIONS = 64;
+type V3 = [number, number, number];
 
-export interface BoatPalette {
-  bands: string[]; // sheer stripes, top first
-  panel: string; // panel background
-  frame: string; // panel border
-  motif: "sun" | "fish" | "heart";
-  caption: string;
+const WOOD = "#8a6440";
+const PALE = "#b08a5c";
+const ROPE = "#cdb88c";
+const IRON = "#23272b";
+
+/** Lanterns: one hung from the beak, one on a post at the stern. */
+const BOW_LANTERN: V3 = [2.52, 2.24, 0];
+const STERN_LANTERN: V3 = [-3.3, 1.72, 0];
+const MAST_TOP: V3 = [0.58, 4.5, 0];
+
+/** A sagging rope. */
+function rope(b: MeshBuilder, from: V3, to: V3, sag: number, r = 0.012) {
+  const n = 5;
+  const at = (i: number): V3 => {
+    const t = i / n;
+    return [from[0] + (to[0] - from[0]) * t, from[1] + (to[1] - from[1]) * t - sag * 4 * t * (1 - t), from[2] + (to[2] - from[2]) * t];
+  };
+  for (let i = 0; i < n; i++) strut(b, at(i), at(i + 1), r, r, ROPE, 4);
 }
 
-export const PALETTES: BoatPalette[] = [
-  { bands: ["#f4efe2", "#d6452e", "#f2b705", "#2e8b57"], panel: "#f6e3a1", frame: "#c93a2e", motif: "sun", caption: "RIA DE AVEIRO" },
-  { bands: ["#f4efe2", "#2f6fae", "#f2b705", "#d6452e"], panel: "#cfe6ef", frame: "#2f6fae", motif: "fish", caption: "MAR E SAL" },
-  { bands: ["#f4efe2", "#2e8b57", "#d6452e", "#f2b705"], panel: "#f3d3c6", frame: "#2e8b57", motif: "heart", caption: "AMOR DA RIA" },
-];
-
-// ── hull lines ──────────────────────────────────────────────────────────────
-
-const smooth = (x: number) => Math.max(0, Math.min(1, x));
-
-function halfBeam(t: number) {
-  let hw = 0.6 * Math.pow(Math.sin(Math.PI * t), 0.55);
-  if (t > 0.78) hw *= 1 - 0.86 * Math.pow(smooth((t - 0.78) / 0.22), 1.2); // the bow narrows to a blade
-  return Math.max(hw, 0.035);
+function lantern(b: MeshBuilder, glass: MeshBuilder, [x, y, z]: V3) {
+  b.box([x, y - 0.1, z], [0.17, 0.025, 0.17], IRON, "");
+  b.add(new THREE.ConeGeometry(0.12, 0.09, 4).rotateY(Math.PI / 4).translate(x, y + 0.135, z), IRON);
+  b.add(new THREE.TorusGeometry(0.035, 0.009, 4, 8).translate(x, y + 0.2, z), IRON);
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) b.box([x + sx * 0.068, y, z + sz * 0.068], [0.014, 0.18, 0.014], IRON);
+  glass.add(new THREE.BoxGeometry(0.12, 0.17, 0.12).translate(x, y, z), "#ffffff");
 }
 
-function keel(t: number) {
-  let y = -0.22 + 0.15 * Math.pow(Math.abs(2 * t - 1), 3);
-  if (t > 0.8) y += 1.55 * Math.pow((t - 0.8) / 0.2, 2.2);
-  if (t < 0.1) y += 0.35 * Math.pow((0.1 - t) / 0.1, 2);
-  return y;
+/** The moliço rake: a long pole with a toothed head. */
+function rake(b: MeshBuilder, from: V3, to: V3) {
+  strut(b, from, to, 0.018, 0.016, PALE, 5);
+  b.at(to, () => {
+    b.box([0, 0, 0], [0.05, 0.05, 0.6], PALE, "");
+    for (let i = 0; i < 9; i++) b.box([0.02, -0.06, -0.26 + i * 0.065], [0.016, 0.1, 0.016], "#8d6b45", "");
+  });
 }
 
-function sheer(t: number) {
-  let y = 0.38;
-  if (t > 0.62) y += 2.1 * Math.pow((t - 0.62) / 0.38, 2.4);
-  if (t < 0.22) y += 0.75 * Math.pow((0.22 - t) / 0.22, 2);
-  return y;
-}
-
-// cross-section from the keel up to the sheer: (fraction of beam, fraction of height)
-const SECTION: Array<[number, number]> = [
-  [0, 0],
-  [0.55, 0],
-  [0.8, 0.08],
-  [0.95, 0.45],
-  [1, 1],
-];
-
-/** Outer skin (inner = true: the inside, slightly inboard, winding flipped). */
-function hullGeometry(inner: boolean) {
-  const pos: number[] = [];
-  const uv: number[] = [];
-  const idx: number[] = [];
-  const ring = SECTION.length * 2; // both sides, keel point duplicated per side
-  for (let i = 0; i < SECTIONS; i++) {
-    const t = i / (SECTIONS - 1);
-    const x = (t - 0.5) * L;
-    const hw = halfBeam(t) * (inner ? 0.93 : 1);
-    const b = keel(t) + (inner ? 0.05 : 0);
-    const top = sheer(t);
-    for (const side of [-1, 1]) {
-      const pts = side < 0 ? [...SECTION].reverse() : SECTION;
-      for (const [fb, fh] of pts) {
-        const y = b + (top - b) * fh;
-        pos.push(x, y, side * hw * fb);
-        // each side gets its own half of the texture, laid out so the paintings
-        // read left-to-right from outside the boat
-        const u = side > 0 ? t * 0.5 : 0.5 + (1 - t) * 0.5;
-        uv.push(u, fh);
-      }
+function fittings(pal: BoatPalette, glass: MeshBuilder) {
+  const b = new MeshBuilder();
+  hullTimber(b, pal.rail, "#80603f");
+  // ribs, and boards over the bilge
+  for (let i = 0; i < 9; i++) {
+    const s = 3.0 + i * 0.36;
+    for (const k of [-1, 1]) {
+      strut(b, skinAt(s, 0.1, k, 0.06), skinAt(s, 0.5, k, 0.05), 0.03, 0.028, WOOD, 4);
+      strut(b, skinAt(s, 0.5, k, 0.05), skinAt(s, 0.96, k, 0.05), 0.028, 0.024, WOOD, 4);
     }
   }
-  for (let i = 0; i < SECTIONS - 1; i++) {
-    for (let k = 0; k < ring - 1; k++) {
-      if (k === SECTION.length - 1) continue; // the seam between the two sides
-      const a = i * ring + k;
-      const b = a + ring;
-      if (inner) idx.push(a, a + 1, b, a + 1, b + 1, b);
-      else idx.push(a, b, a + 1, a + 1, b, b + 1);
-    }
+  for (let i = -2; i <= 2; i++) b.box([-0.2, -0.13, i * 0.17], [3.7, 0.03, 0.155], i % 2 ? "#96724a" : "#a17c52");
+  // decks fore and aft, painted, with their bulkheads
+  deck(b, 6.0, 7.9, 0.9, [pal.deck], 9);
+  bulkhead(b, 6.0, 0.9, -1, pal.stripe);
+  deck(b, 0.3, 2.75, 0.8, [pal.deck], 9);
+  bulkhead(b, 2.75, 0.8, 1, pal.stripe);
+  for (const s of [3.7, 5.25]) {
+    const [x, y] = hullAt(s, 0.78);
+    b.box([x, y, 0], [0.24, 0.05, beamAt(s) * 1.9], pal.stripe, "");
   }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
-  g.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
-  g.setIndex(idx);
-  g.computeVertexNormals();
-  return g;
+  // the hold, heaped with moliço
+  const weed = ["#4b5a2a", "#5d6b2f", "#3f4d27", "#6f7634"];
+  for (let i = 0; i < 11; i++) {
+    const a = i * 2.4;
+    const r = 0.09 * Math.sqrt(i);
+    ball(b, [-0.75 + Math.cos(a) * r * 1.9, 0.02 + 0.13 * (1 - i / 11), Math.sin(a) * r], 0.2, weed[i % 4], 0, 0.62);
+  }
+  rake(b, [-2.0, 0.62, 0.42], [1.05, 0.55, 0.36]);
+  rake(b, [-1.9, 0.66, 0.34], [0.7, 0.6, 0.28]);
+  // a reed basket and a coil of rope on the foredeck
+  const [fx, fy] = hullAt(6.35, 0.9);
+  for (let i = 0; i < 3; i++) b.add(new THREE.TorusGeometry(0.12 - i * 0.025, 0.02, 5, 12).rotateX(Math.PI / 2).translate(fx, fy + 0.03 + i * 0.03, 0.1), ROPE);
+  b.add(new THREE.CylinderGeometry(0.15, 0.11, 0.2, 9, 1, true).translate(1.05, 0.06, -0.28), "#c49a5a");
+  b.add(new THREE.CylinderGeometry(0.13, 0.13, 0.02, 9).translate(1.05, 0.1, -0.28), "#8f6f3f");
+  // mooring post on the foredeck, and the thole the photos show behind the prow
+  strut(b, [fx + 0.42, fy, 0], [fx + 0.42, fy + 0.3, 0], 0.045, 0.05, pal.rail, 7);
+  // mast, yard and standing rigging
+  strut(b, [0.74, -0.12, 0], MAST_TOP, 0.07, 0.036, WOOD, 8);
+  strut(b, [0.95, 4.42, 0.03], [-1.9, 3.86, 0.03], 0.034, 0.024, WOOD, 6);
+  ball(b, [MAST_TOP[0], MAST_TOP[1] + 0.03, 0], 0.05, pal.rail, 1);
+  const stay = hullAt(9.6, 1);
+  rope(b, [MAST_TOP[0], 4.42, 0], [stay[0], stay[1], 0], 0.05);
+  for (const k of [-1, 1]) {
+    const foot = skinAt(5.35, 1, k);
+    rope(b, [MAST_TOP[0] + 0.03, 4.4, k * 0.03], foot, 0);
+  }
+  rope(b, [-2.16, 0.68, 0], [-3.0, 0.88, 0.16], 0.03);
+  // a pennant at the masthead
+  b.poly([[0.56, 4.5, 0], [0.56, 4.3, 0], [-0.05, 4.44, 0.1]], pal.rail);
+  b.poly([[0.56, 4.3, 0], [0.56, 4.5, 0], [-0.05, 4.44, 0.1]], pal.rail);
+  // lanterns
+  lantern(b, glass, BOW_LANTERN);
+  strut(b, [BOW_LANTERN[0], BOW_LANTERN[1] + 0.2, 0], [BOW_LANTERN[0], 2.62, 0], 0.007, 0.007, IRON, 4);
+  lantern(b, glass, STERN_LANTERN);
+  strut(b, [-3.36, 1.15, 0], [-3.3, 1.62, 0], 0.03, 0.022, WOOD, 6);
+  return b.build();
 }
 
-/**
- * An invisible lid over the open hull, following the gunwales. It writes depth
- * only and is drawn after the boat but before the water (renderOrder), so the
- * water plane — which runs on under the boat — never shows inside the hull.
- */
-function deckMaskGeometry() {
-  const pos: number[] = [];
-  const idx: number[] = [];
-  for (let i = 0; i < SECTIONS; i++) {
-    const t = i / (SECTIONS - 1);
-    const x = (t - 0.5) * L;
-    const hw = halfBeam(t) + 0.02;
-    const y = sheer(t);
-    pos.push(x, y, -hw, x, y, hw);
-    if (i > 0) {
-      const a = (i - 1) * 2;
-      idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3);
-    }
+/** The rudder, hinged at the origin: taller than the stern, with a roundel on each cheek. */
+function rudderGeometry(pal: BoatPalette) {
+  const b = new MeshBuilder();
+  const t = 0.035;
+  const outline: Array<[number, number]> = [[0.02, -0.28], [0.03, 0.55], [0.17, 1.12], [0.12, 1.42], [-0.12, 1.5], [-0.42, 1.36], [-0.56, 0.95], [-0.6, 0.45], [-0.84, 0.12], [-0.86, -0.28]];
+  const face = (pts: Array<[number, number]>, z: number, color: string) => {
+    const p = pts.map(([x, y]): V3 => [x, y, z]);
+    b.poly(z > 0 ? p : p.reverse(), color);
+  };
+  // two convex halves
+  for (const z of [t, -t]) {
+    face([outline[1], outline[2], outline[3], outline[4], outline[5], outline[6], outline[7]], z, "#1b1e21");
+    face([outline[0], outline[1], outline[7], outline[8], outline[9]], z, "#1b1e21");
+    const e = z * 1.12;
+    const [cx, cy] = [-0.19, 1.08];
+    const sector = (r: number, a0: number, sweep: number, n: number, zz: number, color: string) => {
+      const arc = Array.from({ length: n }, (_, i): [number, number] => {
+        const a = a0 + (sweep * i) / (sweep > 6 ? n : n - 1);
+        return [cx + Math.cos(a) * r, cy + Math.sin(a) * r];
+      });
+      face(sweep > 6 ? arc : [[cx, cy], ...arc], zz, color);
+    };
+    sector(0.255, 0, Math.PI * 2, 20, e, "#8cc6e6");
+    ["#cf2a1e", "#f0b51f", "#2c7a3d", "#fbf6e9"].forEach((c, i) => sector(0.215, (i * Math.PI) / 2, Math.PI / 2, 6, e * 1.08, c));
+    face([[-0.6, 0.42], [0.02, 0.42], [0.03, 0.52], [-0.595, 0.52]], e, pal.stripe);
   }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
-  g.setIndex(idx);
-  return g;
+  outline.forEach(([ax, ay], i) => {
+    const [bx, by] = outline[(i + 1) % outline.length];
+    b.poly([[ax, ay, t], [ax, ay, -t], [bx, by, -t], [bx, by, t]], pal.rail);
+  });
+  strut(b, [-0.1, 1.44, 0], [0.98, 1.18, 0], 0.032, 0.022, WOOD, 6);
+  return b.build();
+}
+
+function boatmanGeometry() {
+  const b = new MeshBuilder();
+  person(b, [0, 0, 0], Math.PI / 2, { top: "#f1ece0", legs: "#2b2f3a", reach: true });
+  strut(b, [0, 0.47, 0], [0, 0.54, 0], 0.097, 0.1, "#c4281c", 7);
+  b.add(new THREE.CylinderGeometry(0.15, 0.15, 0.015, 12).translate(0, 0.99, 0), "#1c1c22");
+  b.add(new THREE.CylinderGeometry(0.08, 0.09, 0.075, 10).translate(0, 1.03, 0), "#1c1c22");
+  return b.build();
 }
 
 /** The lug sail: a bellied quad between the foot, the peak and the head. */
 function sailGeometry() {
-  const xm = 0.1 * L;
-  const A = new THREE.Vector3(xm + 0.25, 0.75, 0); // tack
-  const B = new THREE.Vector3(xm - 2.9, 0.62, 0); // clew
-  const C = new THREE.Vector3(xm - 2.5, 3.85, 0); // peak
-  const D = new THREE.Vector3(xm + 0.05, 4.3, 0); // throat
-  const n = 10;
-  const pos: number[] = [];
-  const uv: number[] = [];
-  const idx: number[] = [];
+  const A = new THREE.Vector3(0.98, 0.74, 0); // tack
+  const B = new THREE.Vector3(-2.16, 0.66, 0); // clew
+  const C = new THREE.Vector3(-1.86, 3.84, 0); // peak
+  const D = new THREE.Vector3(0.92, 4.38, 0); // throat
+  const n = 12;
+  const g = new THREE.PlaneGeometry(1, 1, n, n);
+  const { position, uv } = g.attributes;
   const p = new THREE.Vector3();
   const q = new THREE.Vector3();
-  for (let j = 0; j <= n; j++) {
-    for (let i = 0; i <= n; i++) {
-      const u = i / n;
-      const v = j / n;
-      p.lerpVectors(A, B, u);
-      q.lerpVectors(D, C, u);
-      p.lerp(q, v);
-      p.z = 0.28 * Math.sin(Math.PI * u) * Math.sin(Math.PI * v); // wind in the belly
-      pos.push(p.x, p.y, p.z);
-      uv.push(u, v);
-    }
+  for (let i = 0; i < position.count; i++) {
+    // mirrored in u, so the front face looks to port like the belly
+    const u = 1 - uv.getX(i);
+    const v = uv.getY(i);
+    p.lerpVectors(A, B, u).lerp(q.lerpVectors(D, C, u), v);
+    const belly = 0.42 * Math.sin(Math.PI * Math.pow(u, 0.8)) * Math.sin(Math.PI * Math.pow(v, 0.85));
+    // the foot and leech hang in shallow curves between their corners
+    position.setXYZ(i, p.x + 0.1 * Math.sin(Math.PI * v) * (u - 0.5), p.y + 0.09 * Math.sin(Math.PI * u) * (1 - v), belly);
   }
-  for (let j = 0; j < n; j++) {
-    for (let i = 0; i < n; i++) {
-      const a = j * (n + 1) + i;
-      idx.push(a, a + 1, a + n + 1, a + 1, a + n + 2, a + n + 1);
-    }
-  }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
-  g.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
-  g.setIndex(idx);
   g.computeVertexNormals();
   return g;
 }
 
-let shared: {
-  outer: THREE.BufferGeometry;
-  inner: THREE.BufferGeometry;
-  sail: THREE.BufferGeometry;
-  mask: THREE.BufferGeometry;
-  maskMat: THREE.MeshBasicMaterial;
-  sailMat: THREE.MeshStandardMaterial;
-  innerMat: THREE.MeshStandardMaterial;
-  woodMat: THREE.MeshStandardMaterial;
-} | null = null;
+function sailTexture() {
+  const size = 512;
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = size;
+  const ctx = canvas.getContext("2d")!;
+  ctx.fillStyle = "#f0e6cc";
+  ctx.fillRect(0, 0, size, size);
+  // cloths of slightly different age, sewn side by side
+  const cloths = 8;
+  for (let i = 0; i < cloths; i++) {
+    const x = (i * size) / cloths;
+    ctx.fillStyle = `rgba(150, 118, 70, ${[0.02, 0.09, 0.04, 0.12, 0.03, 0.07, 0.1, 0.02][i]})`;
+    ctx.fillRect(x, 0, size / cloths, size);
+    ctx.fillStyle = "rgba(110, 84, 50, 0.35)";
+    ctx.fillRect(x - 1, 0, 2, size);
+    ctx.setLineDash([5, 5]);
+    ctx.strokeStyle = "rgba(110, 84, 50, 0.3)";
+    ctx.beginPath();
+    ctx.moveTo(x + 5, 0);
+    ctx.lineTo(x + 5, size);
+    ctx.stroke();
+  }
+  ctx.setLineDash([]);
+  // patches, reef points and the bolt rope
+  for (const [x, y, w, h] of [[150, 300, 54, 46], [330, 150, 44, 60]]) {
+    ctx.fillStyle = "rgba(205, 180, 130, 0.75)";
+    ctx.fillRect(x, y, w, h);
+    ctx.strokeStyle = "rgba(100, 75, 45, 0.5)";
+    ctx.setLineDash([4, 4]);
+    ctx.strokeRect(x + 3, y + 3, w - 6, h - 6);
+    ctx.setLineDash([]);
+  }
+  for (const y of [356, 424]) {
+    ctx.fillStyle = "rgba(120, 95, 60, 0.28)";
+    ctx.fillRect(0, y, size, 7);
+    for (let i = 0; i < 12; i++) {
+      ctx.fillStyle = "rgba(90, 68, 40, 0.8)";
+      ctx.fillRect(20 + i * 42, y, 3, 20);
+    }
+  }
+  ctx.strokeStyle = "rgba(120, 90, 52, 0.7)";
+  ctx.lineWidth = 9;
+  ctx.strokeRect(2, 2, size - 4, size - 4);
+  for (let i = 0; i < 2600; i++) {
+    ctx.fillStyle = `rgba(90, 70, 40, ${(Math.random() * 0.05).toFixed(3)})`;
+    ctx.fillRect(Math.random() * size, Math.random() * size, 2, 2);
+  }
+  const map = new THREE.CanvasTexture(canvas);
+  map.colorSpace = THREE.SRGBColorSpace;
+  return map;
+}
 
-function getShared() {
-  if (shared) return shared;
-  const sailCanvas = document.createElement("canvas");
-  sailCanvas.width = sailCanvas.height = 256;
-  const ctx = sailCanvas.getContext("2d")!;
-  ctx.fillStyle = "#efe5cb";
-  ctx.fillRect(0, 0, 256, 256);
-  for (let i = 1; i < 7; i++) {
-    ctx.fillStyle = "rgba(120, 95, 60, 0.18)";
-    ctx.fillRect((i * 256) / 7 - 1, 0, 2, 256);
-  }
-  ctx.fillStyle = "rgba(120, 95, 60, 0.25)";
-  ctx.fillRect(0, 0, 256, 6);
-  ctx.fillRect(0, 250, 256, 6);
-  for (let i = 0; i < 1400; i++) {
-    ctx.fillStyle = `rgba(90,70,40,${(Math.random() * 0.05).toFixed(3)})`;
-    ctx.fillRect(Math.random() * 256, Math.random() * 256, 2, 2);
-  }
-  const sailMap = new THREE.CanvasTexture(sailCanvas);
-  sailMap.colorSpace = THREE.SRGBColorSpace;
-  shared = {
-    outer: hullGeometry(false),
-    inner: hullGeometry(true),
+/** What every boat has in common. */
+function createShared() {
+  const sailMap = sailTexture();
+  return {
+    hull: hullGeometry(),
+    lid: lidGeometry(),
     sail: sailGeometry(),
-    mask: deckMaskGeometry(),
-    maskMat: new THREE.MeshBasicMaterial({ colorWrite: false, side: THREE.DoubleSide }),
+    boatman: boatmanGeometry(),
+    pole: new THREE.CylinderGeometry(0.02, 0.024, 3, 6),
+    lidMat: new THREE.MeshBasicMaterial({ colorWrite: false, side: THREE.DoubleSide }),
     // the canvas glows a little by day, so its shaded side never reads as grey
     sailMat: driveMaterial(
-      new THREE.MeshStandardMaterial({
-        map: sailMap,
-        emissiveMap: sailMap,
-        emissive: "#ffffff",
-        roughness: 0.92,
-        side: THREE.DoubleSide,
-      }),
+      new THREE.MeshStandardMaterial({ map: sailMap, emissiveMap: sailMap, emissive: "#ffffff", roughness: 0.92, side: THREE.DoubleSide }),
       (m, night) => {
         m.emissiveIntensity = 0.32 * (1 - night);
       }
     ),
-    innerMat: new THREE.MeshStandardMaterial({ color: "#8a6a47", ...getSurface("wood", 6, 1) }),
-    woodMat: new THREE.MeshStandardMaterial({ color: "#7d5c3a", roughness: 0.8 }),
+    timber: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.72 }),
+    poleMat: new THREE.MeshStandardMaterial({ color: PALE, roughness: 0.8 }),
   };
-  return shared;
 }
 
-// ── painted hull ────────────────────────────────────────────────────────────
+let shared: ReturnType<typeof createShared> | null = null;
 
-const TW = 2048;
-const TH = 512;
+const painted = new Map<BoatPalette, { fittings: THREE.BufferGeometry; glass: THREE.BufferGeometry; rudder: THREE.BufferGeometry }>();
 
-function paintPanel(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  w: number,
-  h: number,
-  pal: BoatPalette,
-  big: boolean
-) {
-  ctx.save();
-  ctx.beginPath();
-  ctx.roundRect(x, y, w, h, 10);
-  ctx.clip();
-  // sky and the ria
-  const g = ctx.createLinearGradient(0, y, 0, y + h);
-  g.addColorStop(0, pal.panel);
-  g.addColorStop(0.62, "#fffaf0");
-  g.addColorStop(0.62, "#5b9cc4");
-  g.addColorStop(1, "#2f6f9a");
-  ctx.fillStyle = g;
-  ctx.fillRect(x, y, w, h);
-  // waves
-  ctx.strokeStyle = "rgba(255,255,255,0.8)";
-  ctx.lineWidth = 3;
-  for (let k = 0; k < 3; k++) {
-    ctx.beginPath();
-    const wy = y + h * (0.7 + k * 0.08);
-    for (let i = 0; i <= 12; i++) {
-      const wx = x + (w * i) / 12;
-      ctx.lineTo(wx, wy + Math.sin(i * 1.4 + k) * 4);
-    }
-    ctx.stroke();
+function boatParts(pal: BoatPalette) {
+  let parts = painted.get(pal);
+  if (!parts) {
+    const glass = new MeshBuilder();
+    parts = { fittings: fittings(pal, glass), glass: glass.build(), rudder: rudderGeometry(pal) };
+    painted.set(pal, parts);
   }
-  const cx = x + w * 0.5;
-  const cy = y + h * 0.36;
-  const r = Math.min(w, h) * (big ? 0.2 : 0.18);
-  if (pal.motif === "sun") {
-    ctx.fillStyle = "#f2b705";
-    ctx.beginPath();
-    ctx.arc(cx, cy, r, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = "#e07b10";
-    ctx.lineWidth = 4;
-    for (let k = 0; k < 12; k++) {
-      const a = (k / 12) * Math.PI * 2;
-      ctx.beginPath();
-      ctx.moveTo(cx + Math.cos(a) * r * 1.2, cy + Math.sin(a) * r * 1.2);
-      ctx.lineTo(cx + Math.cos(a) * r * 1.6, cy + Math.sin(a) * r * 1.6);
-      ctx.stroke();
-    }
-  } else if (pal.motif === "fish") {
-    ctx.fillStyle = "#d6452e";
-    ctx.beginPath();
-    ctx.ellipse(cx, cy, r * 1.4, r * 0.7, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.beginPath();
-    ctx.moveTo(cx - r * 1.3, cy);
-    ctx.lineTo(cx - r * 2.1, cy - r * 0.7);
-    ctx.lineTo(cx - r * 2.1, cy + r * 0.7);
-    ctx.fill();
-    ctx.fillStyle = "#fff";
-    ctx.beginPath();
-    ctx.arc(cx + r * 0.8, cy - r * 0.15, r * 0.18, 0, Math.PI * 2);
-    ctx.fill();
-  } else {
-    ctx.fillStyle = "#d6452e";
-    ctx.beginPath();
-    ctx.moveTo(cx, cy + r * 1.1);
-    ctx.bezierCurveTo(cx - r * 1.8, cy - r * 0.2, cx - r * 0.7, cy - r * 1.5, cx, cy - r * 0.5);
-    ctx.bezierCurveTo(cx + r * 0.7, cy - r * 1.5, cx + r * 1.8, cy - r * 0.2, cx, cy + r * 1.1);
-    ctx.fill();
-  }
-  // flowers in the corners, as on the real panels
-  for (const [fx, fy] of [
-    [x + w * 0.12, y + h * 0.12],
-    [x + w * 0.88, y + h * 0.12],
-  ]) {
-    for (let k = 0; k < 5; k++) {
-      const a = (k / 5) * Math.PI * 2;
-      ctx.fillStyle = pal.frame;
-      ctx.beginPath();
-      ctx.arc(fx + Math.cos(a) * 7, fy + Math.sin(a) * 7, 5, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    ctx.fillStyle = "#f2b705";
-    ctx.beginPath();
-    ctx.arc(fx, fy, 4, 0, Math.PI * 2);
-    ctx.fill();
-  }
-  ctx.restore();
-  // frame
-  ctx.strokeStyle = pal.frame;
-  ctx.lineWidth = 9;
-  ctx.beginPath();
-  ctx.roundRect(x, y, w, h, 10);
-  ctx.stroke();
-  ctx.fillStyle = "#fff";
-  for (let k = 0; k < 14; k++) {
-    ctx.beginPath();
-    ctx.arc(x + (w * (k + 0.5)) / 14, y + 1, 2, 0, Math.PI * 2);
-    ctx.arc(x + (w * (k + 0.5)) / 14, y + h - 1, 2, 0, Math.PI * 2);
-    ctx.fill();
-  }
-  // caption plate
-  if (big) {
-    ctx.fillStyle = "#fffaf0";
-    ctx.fillRect(x + 8, y + h + 10, w - 16, 34);
-    ctx.fillStyle = "#1d1b1c";
-    ctx.font = "bold 24px Georgia, serif";
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.fillText(pal.caption, x + w / 2, y + h + 28, w - 24);
-  }
+  return parts;
 }
 
-const hullCache = new Map<BoatPalette, THREE.MeshStandardMaterial>();
-
-function hullMaterial(pal: BoatPalette) {
-  let mat = hullCache.get(pal);
-  if (mat) return mat;
-  const canvas = document.createElement("canvas");
-  canvas.width = TW;
-  canvas.height = TH;
-  const ctx = canvas.getContext("2d")!;
-  // tarred black hull with planking seams
-  ctx.fillStyle = "#17191b";
-  ctx.fillRect(0, 0, TW, TH);
-  for (let k = 1; k < 8; k++) {
-    ctx.fillStyle = "rgba(255,255,255,0.05)";
-    ctx.fillRect(0, (TH * k) / 8, TW, 2);
-  }
-  // sheer stripes along the gunwale (v = 1 is the top of the canvas)
-  pal.bands.forEach((c, i) => {
-    ctx.fillStyle = c;
-    ctx.fillRect(0, i * 13, TW, i === 0 ? 8 : 12);
-  });
-  // panels: bow (t 0.70–0.93) and stern (t 0.04–0.17), on both halves
-  const half = TW / 2;
-  const px = (t: number, side: number) => (side > 0 ? t * half : half + (1 - t) * half);
-  for (const side of [1, -1]) {
-    const bx0 = Math.min(px(0.7, side), px(0.93, side));
-    const bx1 = Math.max(px(0.7, side), px(0.93, side));
-    paintPanel(ctx, bx0, TH * 0.16, bx1 - bx0, TH * 0.44, pal, true);
-    const sx0 = Math.min(px(0.04, side), px(0.17, side));
-    const sx1 = Math.max(px(0.04, side), px(0.17, side));
-    paintPanel(ctx, sx0, TH * 0.18, sx1 - sx0, TH * 0.4, pal, false);
-  }
-  const map = new THREE.CanvasTexture(canvas);
-  map.colorSpace = THREE.SRGBColorSpace;
-  map.anisotropy = 8;
-  mat = new THREE.MeshStandardMaterial({ map, roughness: 0.55, emissiveMap: map, emissive: "#ffffff" });
-  // a touch of self-light keeps the paintwork vivid by day, gone at night
-  driveMaterial(mat, (m, night) => {
-    m.emissiveIntensity = 0.16 * (1 - night);
-  });
-  hullCache.set(pal, mat);
-  return mat;
-}
-
-// ── lanterns ────────────────────────────────────────────────────────────────
-
-// a small iron lantern (centred on its glass), hung at the bow and the stern
-const LANTERN = (() => {
-  const iron = mergeGeometries([
-    new THREE.BoxGeometry(0.17, 0.025, 0.17).translate(0, -0.1, 0),
-    new THREE.ConeGeometry(0.12, 0.09, 4).rotateY(Math.PI / 4).translate(0, 0.135, 0),
-    new THREE.TorusGeometry(0.035, 0.008, 4, 10).translate(0, 0.2, 0),
-    ...[-1, 1].flatMap((sx) =>
-      [-1, 1].map((sz) => new THREE.BoxGeometry(0.014, 0.18, 0.014).translate(sx * 0.068, 0, sz * 0.068))
-    ),
-  ]);
-  const glass = new THREE.BoxGeometry(0.12, 0.17, 0.12);
-  return { iron, glass };
-})();
-const LANTERN_IRON = new THREE.MeshStandardMaterial({ color: "#1f2226", roughness: 0.5, metalness: 0.5 });
-
-function Lantern() {
-  return (
-    <>
-      <mesh geometry={LANTERN.glass} material={getLanternGlassMaterial()} />
-      <mesh geometry={LANTERN.iron} material={LANTERN_IRON} />
-      <sprite scale={[1.2, 1.2, 1]} material={getLampHaloMaterial()} />
-    </>
-  );
-}
-
-// ── the boat ────────────────────────────────────────────────────────────────
-
-/** Bow lantern hangs off the swan neck, the stern one sits on the stern post. */
-const BOW_LANTERN: [number, number, number] = [0.5 * L + 0.24, 1.94, 0];
-const STERN_LANTERN: [number, number, number] = [-0.5 * L + 0.15, 1.4, 0];
+const BOATMAN_AT: V3 = [-2.62, 0.5, 0];
+const POLE_LEAN = 0.26;
 
 export function MoliceiroModel({
   palette = 0,
-  crew = true,
   lampPriority = false,
 }: {
   palette?: number;
-  crew?: boolean;
-  /** keep this boat's lanterns among the lit lamps (the player's boat) */
+  /** the player's boat: its lanterns stay among the lit lamps, its paint is finer */
   lampPriority?: boolean;
 }) {
   const pal = PALETTES[palette % PALETTES.length];
-  const parts = useMemo(() => getShared(), []);
-  const hull = useMemo(() => hullMaterial(pal), [pal]);
-  const tipX = 0.5 * L;
-  const tipY = sheer(1);
-  const mastX = 0.1 * L;
+  const common = useMemo(() => (shared ??= createShared()), []);
+  const own = useMemo(() => boatParts(pal), [pal]);
+  const paint = useMemo(() => hullPaint(pal, lampPriority), [pal, lampPriority]);
 
   // the two lanterns are moving lamps: they light the hull and the water
-  const bow = useRef<THREE.Group>(null);
-  const stern = useRef<THREE.Group>(null);
   const lamps = useRef([new THREE.Vector3(), new THREE.Vector3()]);
   useEffect(
     () => registerLamps(lamps.current, { priority: lampPriority, power: 0.85 }),
     [lampPriority]
   );
-  // the rudder follows the turn (its tiller swings the other way), the boatman
-  // turns and leans into it and works his pole while the boat moves — all read
-  // from how the boat group (the parent) moves, so every boat gets it
+  // the rudder follows the turn, the boatman turns and leans into it and works
+  // his pole while the boat moves — all read from how the boat group (the
+  // parent) moves, so every boat gets it
   const root = useRef<THREE.Group>(null);
-  const rudder = useRef<THREE.Group>(null);
+  const rudder = useRef<THREE.Mesh>(null);
   const boatman = useRef<THREE.Group>(null);
   const pole = useRef<THREE.Mesh>(null);
   const motion = useRef({ yaw: 0, x: 0, z: 0, steer: 0, speed: 0, phase: 0, seeded: false });
 
   useFrame((_, dt) => {
-    if (DAY.night >= 0.02) {
-      bow.current?.getWorldPosition(lamps.current[0]);
-      stern.current?.getWorldPosition(lamps.current[1]);
+    if (DAY.night >= 0.02 && root.current) {
+      root.current.localToWorld(lamps.current[0].set(...BOW_LANTERN));
+      root.current.localToWorld(lamps.current[1].set(...STERN_LANTERN));
     }
     const boat = root.current?.parent;
     if (!boat || dt <= 0) return;
@@ -490,85 +333,27 @@ export function MoliceiroModel({
       boatman.current.rotation.z = Math.sin(m.phase) * 0.06 * pull; // leaning into each stroke
     }
     if (pole.current) {
-      pole.current.rotation.z = -0.5 + Math.sin(m.phase) * 0.3 * pull;
-      pole.current.rotation.x = 0.25 - m.steer * 0.6;
+      pole.current.rotation.z = -0.42 + Math.sin(m.phase) * 0.26 * pull;
+      pole.current.rotation.x = POLE_LEAN - m.steer * 0.4;
     }
   });
 
   return (
     <group ref={root} rotation-y={-Math.PI / 2}>
-      {/* lanterns: an arm off the swan neck, a short post on the stern */}
-      <group ref={bow} position={BOW_LANTERN}>
-        <Lantern />
+      <mesh geometry={common.hull} material={paint} castShadow receiveShadow />
+      <mesh geometry={own.fittings} material={common.timber} castShadow receiveShadow />
+      <mesh geometry={common.lid} material={common.lidMat} renderOrder={1} />
+      <mesh geometry={common.sail} material={common.sailMat} castShadow />
+      <mesh geometry={own.glass} material={getLanternGlassMaterial()} />
+      <sprite position={BOW_LANTERN} scale={[1.2, 1.2, 1]} material={getLampHaloMaterial()} />
+      <sprite position={STERN_LANTERN} scale={[1.2, 1.2, 1]} material={getLampHaloMaterial()} />
+      {/* turning about the sternpost */}
+      <mesh ref={rudder} position={[-3.67, 0, 0]} geometry={own.rudder} material={common.timber} />
+      <group ref={boatman} position={BOATMAN_AT}>
+        <mesh geometry={common.boatman} material={common.timber} castShadow />
+        {/* the vara he punts with */}
+        <mesh ref={pole} position={[0.14, 0.86, -0.3]} rotation={[POLE_LEAN, 0, -0.42]} geometry={common.pole} material={common.poleMat} />
       </group>
-      <mesh position={[0.5 * L + 0.12, 2.16, 0]} rotation-z={Math.PI / 2} material={parts.woodMat}>
-        <cylinderGeometry args={[0.018, 0.018, 0.3, 5]} />
-      </mesh>
-      <mesh position={[BOW_LANTERN[0], 2.1, 0]} material={LANTERN_IRON}>
-        <cylinderGeometry args={[0.006, 0.006, 0.1, 4]} />
-      </mesh>
-      <group ref={stern} position={STERN_LANTERN}>
-        <Lantern />
-      </group>
-      <mesh position={[STERN_LANTERN[0], 1.13, 0]} material={parts.woodMat}>
-        <cylinderGeometry args={[0.03, 0.035, 0.36, 6]} />
-      </mesh>
-      <mesh geometry={parts.outer} material={hull} castShadow />
-      <mesh geometry={parts.inner} material={parts.innerMat} receiveShadow />
-      <mesh geometry={parts.mask} material={parts.maskMat} renderOrder={1} />
-      {/* the scroll (ponteira) curling back off the swan-neck bow */}
-      <mesh position={[tipX - 0.12, tipY + 0.12, 0]} rotation-z={Math.PI * 0.15}>
-        <torusGeometry args={[0.2, 0.05, 8, 18, Math.PI * 1.45]} />
-        <meshStandardMaterial color={pal.bands[1]} roughness={0.6} />
-      </mesh>
-      {/* thwarts */}
-      {[-1.6, -0.3, 1.0].map((x) => (
-        <mesh key={x} position={[x, 0.18, 0]} material={parts.woodMat}>
-          <boxGeometry args={[0.22, 0.06, 1.0]} />
-        </mesh>
-      ))}
-      {/* mast, yard and the sail */}
-      <mesh position={[mastX, 2.1, 0]} rotation-z={-0.05} material={parts.woodMat} castShadow>
-        <cylinderGeometry args={[0.045, 0.07, 4.6, 8]} />
-      </mesh>
-      <mesh
-        position={[mastX - 1.22, 4.08, 0.02]}
-        rotation-z={Math.atan2(4.3 - 3.85, 2.55) + Math.PI / 2}
-        material={parts.woodMat}
-      >
-        <cylinderGeometry args={[0.03, 0.03, 2.75, 6]} />
-      </mesh>
-      <mesh geometry={parts.sail} material={parts.sailMat} castShadow />
-      {/* rudder and tiller, turning about the stern post */}
-      <group ref={rudder} position={[-0.5 * L - 0.05, 0, 0]}>
-        <mesh position={[-0.25, 0.2, 0]} rotation-z={0.12}>
-          <boxGeometry args={[0.6, 1.2, 0.06]} />
-          <meshStandardMaterial color="#1f2224" roughness={0.6} />
-        </mesh>
-        <mesh position={[0.35, 0.86, 0]} rotation-z={-1.25} material={parts.woodMat}>
-          <cylinderGeometry args={[0.025, 0.025, 1.2, 6]} />
-        </mesh>
-      </group>
-      {crew && (
-        <group ref={boatman} position={[-2.25, -0.12, 0.05]}>
-          <mesh position-y={0.42} castShadow>
-            <cylinderGeometry args={[0.13, 0.17, 0.72, 8]} />
-            <meshStandardMaterial color="#2b2b35" roughness={0.9} />
-          </mesh>
-          <mesh position-y={0.9}>
-            <sphereGeometry args={[0.13, 10, 8]} />
-            <meshStandardMaterial color="#e8b88f" roughness={0.8} />
-          </mesh>
-          <mesh position-y={1.02}>
-            <cylinderGeometry args={[0.17, 0.17, 0.04, 10]} />
-            <meshStandardMaterial color="#1c1c22" roughness={0.9} />
-          </mesh>
-          {/* the vara he punts with */}
-          <mesh ref={pole} position={[0.4, 0.55, 0.35]} rotation-z={-0.5} rotation-x={0.25} material={parts.woodMat}>
-            <cylinderGeometry args={[0.022, 0.022, 3, 6]} />
-          </mesh>
-        </group>
-      )}
     </group>
   );
 }
