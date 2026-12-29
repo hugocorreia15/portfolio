@@ -26,7 +26,7 @@ const { smoothstep, lerp } = THREE.MathUtils;
 // ── the ground ──────────────────────────────────────────────────────────────
 
 /** The island's outline: longer at the beach, never the same twice around. */
-function outline(a: number) {
+export function outline(a: number) {
   const front = Math.max(0, Math.sin(a));
   return 7.35 + 0.65 * front + 0.2 * Math.sin(a * 3 + 1) + 0.13 * Math.sin(a * 5 + 2.2);
 }
@@ -44,7 +44,7 @@ function dune(x: number, z: number) {
 }
 
 /** Height of the sand; the beach shelves into the water at the front. */
-function groundY(x: number, z: number) {
+export function groundY(x: number, z: number) {
   const a = Math.atan2(z, x);
   const inward = outline(a) - Math.hypot(x, z);
   const shelf = lerp(1.7, 4.3, smoothstep(Math.sin(a), 0.35, 0.85));

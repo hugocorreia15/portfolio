@@ -13,7 +13,7 @@ import {
 import { mulberry32 } from "@/lib/ports";
 import { getSurface, getTexture } from "@/lib/textures";
 import type { FacadeStyle } from "@/lib/facades";
-import { MODELS } from "@/lib/models";
+import { MODELS, preloadCityModels } from "@/lib/models";
 import { BridgeModel } from "@/components/three/City";
 import { GlbInstances, LampInstances, type PropPlacement } from "@/components/three/props";
 import {
@@ -28,6 +28,8 @@ import {
 } from "@/components/three/buildings";
 import { Gulls } from "@/components/three/wildlife";
 import { NO_MIRROR_LAYER } from "@/lib/reflection";
+
+preloadCityModels();
 
 /**
  * The real centre of Aveiro, baked from OpenStreetMap by scripts/bake-aveiro.py:

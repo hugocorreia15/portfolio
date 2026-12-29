@@ -27,8 +27,8 @@ const CONCRETE = "#d9d5ca";
 
 // ── the lawn ────────────────────────────────────────────────────────────────
 
-const outline = (a: number) => 7.25 + 0.16 * Math.sin(a * 2 + 0.4) + 0.14 * Math.sin(a * 3 + 2) + 0.06 * Math.sin(a * 7);
-const groundY = (x: number, z: number) => SEABED * (1 - smoothstep(outline(Math.atan2(z, x)) - Math.hypot(x, z), 0, 0.75));
+export const outline = (a: number) => 7.25 + 0.16 * Math.sin(a * 2 + 0.4) + 0.14 * Math.sin(a * 3 + 2) + 0.06 * Math.sin(a * 7);
+export const groundY = (x: number, z: number) => SEABED * (1 - smoothstep(outline(Math.atan2(z, x)) - Math.hypot(x, z), 0, 0.75));
 
 const LAWN = new THREE.Color("#86a653");
 const MOWN = new THREE.Color("#96b45f");

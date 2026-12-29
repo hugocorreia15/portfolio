@@ -33,9 +33,9 @@ const BEAM_LEN = 17;
 
 // ── the ground ──────────────────────────────────────────────────────────────
 
-const outline = (a: number) => 7.3 + 0.5 * Math.max(0, Math.sin(a)) + 0.18 * Math.sin(a * 3 + 0.5) + 0.12 * Math.sin(a * 5 + 1.4);
+export const outline = (a: number) => 7.3 + 0.5 * Math.max(0, Math.sin(a)) + 0.18 * Math.sin(a * 3 + 0.5) + 0.12 * Math.sin(a * 5 + 1.4);
 
-function groundY(x: number, z: number) {
+export function groundY(x: number, z: number) {
   const a = Math.atan2(z, x);
   const shelf = lerp(1.4, 3.1, smoothstep(Math.sin(a), 0.3, 0.85));
   const k = smoothstep(outline(a) - Math.hypot(x, z), 0, shelf);

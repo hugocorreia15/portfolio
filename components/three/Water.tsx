@@ -7,6 +7,7 @@ import { BEACON, DAY } from "@/lib/daynight";
 import { getWaterRipples } from "@/lib/textures";
 import { BEACON_WEDGE, LAMP_UNIFORMS, MAX_LAMPS } from "@/lib/lampLights";
 import { hideFromMirror, MIRROR_FAR, type MirrorUniforms, mirrorUniforms, WaterMirror } from "@/lib/reflection";
+import { SHORE_HALF, SHORE_RANGE, shoreTexture } from "@/lib/shoreline";
 import { CLOUD_GLSL, CLOUD_UNIFORMS, cloudUniforms } from "@/lib/clouds";
 
 const VERTEX = /* glsl */ `
@@ -78,6 +79,8 @@ const FRAGMENT = /* glsl */ `
   uniform float uNight;
   uniform float uDusk;
   uniform sampler2D uRipples;
+  uniform sampler2D uShore;
+  uniform float uShoreOn;
   uniform vec3 uBeaconWorld;
   uniform float uBeaconHeading;
   uniform float uBeaconLevel;
@@ -132,7 +135,17 @@ const FRAGMENT = /* glsl */ `
     // scrolling tileable ripple normal map, two scales blended
     vec3 r1 = texture2D(uRipples, vWorldPos.xz * 0.045 + uTime * vec2(0.014, 0.010)).xyz * 2.0 - 1.0;
     vec3 r2 = texture2D(uRipples, vWorldPos.xz * 0.016 - uTime * vec2(0.008, 0.012)).xyz * 2.0 - 1.0;
-    vec3 N = normalize(vNormal + vec3(r1.x + r2.x * 0.7, 0.0, r1.y + r2.y * 0.7) * 0.5);
+    // a finer chop close by, and gusts that ruffle one patch and leave the next smooth
+    float viewDist = length(vViewPos);
+    vec3 r3 = texture2D(uRipples, vWorldPos.xz * 0.17 + uTime * vec2(-0.031, 0.024)).xyz * 2.0 - 1.0;
+    float gust = vnoise(vWorldPos.xz * 0.06 + uTime * vec2(0.05, 0.03));
+    float chop = 0.55 + 0.75 * gust;
+    vec2 ripple = (r1.xy + r2.xy * 0.7) * 0.5 + r3.xy * 0.42 * (1.0 - smoothstep(14.0, 70.0, viewDist));
+    vec3 N = normalize(vNormal + vec3(ripple.x, 0.0, ripple.y) * chop);
+
+    // distance to the nearest bank (the island map only)
+    float shore = ${SHORE_RANGE.toFixed(1)};
+    if (uShoreOn > 0.5) shore *= texture2D(uShore, vWorldPos.xz / ${(2 * SHORE_HALF).toFixed(1)} + 0.5).r;
 
     vec3 V = normalize(cameraPosition - vWorldPos);
     float fresnel = pow(1.0 - max(dot(N, V), 0.0), 3.0);
@@ -144,8 +157,8 @@ const FRAGMENT = /* glsl */ `
     #endif
 
     // dusk water body
-    vec3 deep = vec3(0.05, 0.22, 0.30);
-    vec3 shallow = vec3(0.16, 0.40, 0.47);
+    vec3 deep = vec3(0.04, 0.20, 0.27);
+    vec3 shallow = vec3(0.13, 0.39, 0.44);
 
     // the sky reflection warms toward the setting sun
     float towardSun = max(
@@ -164,7 +177,12 @@ const FRAGMENT = /* glsl */ `
     // "patch" is a reserved word in GLSL ES 3.0 — don't rename this back
     float tonePatch = vnoise(vWorldPos.xz * 0.045 + 3.7);
     vec3 water = mix(deep, shallow, tonePatch * 0.8 + (vWorldPos.y) * 0.4);
-    vec3 col = mix(water, sky, 0.12 + 0.52 * fresnel);
+    // over the banks the sand shows through, greener as it falls away
+    float bank = 1.0 - smoothstep(0.0, 4.6, shore + (tonePatch - 0.5) * 1.8);
+    water = mix(water, mix(vec3(0.13, 0.42, 0.42), vec3(0.36, 0.51, 0.42), bank * bank), bank * 0.8);
+    // the tops of the swell let the light through
+    water += vec3(0.02, 0.09, 0.075) * smoothstep(0.05, 0.75, vH) * (0.5 + towardSun);
+    vec3 col = mix(water, sky, (0.12 + 0.52 * fresnel) * (1.0 - bank * 0.35));
     col *= mix(0.55, 1.0, sunLit);
 
     float day = 1.0 - uNight;
@@ -202,8 +220,21 @@ const FRAGMENT = /* glsl */ `
       );
       // fade out well before the mirror's range ends, so nothing pops in or out
       float rk = (0.45 + 0.35 * fresnel) *
-        (1.0 - smoothstep(${(MIRROR_FAR * 0.55).toFixed(1)}, ${(MIRROR_FAR * 0.9).toFixed(1)}, length(vViewPos)));
+        (1.0 - smoothstep(${(MIRROR_FAR * 0.55).toFixed(1)}, ${(MIRROR_FAR * 0.9).toFixed(1)}, viewDist));
       col = col * (1.0 - refl.a * rk) + toDisplay(refl.rgb) * rk;
+    }
+
+    // foam: a lapping edge along the bank, and thin lines that break and fade
+    // on their way in
+    if (shore < 3.2) {
+      float lace = 0.5 + 0.5 * r3.x + 0.35 * r1.y;
+      float lap = 0.14 + 0.1 * sin(uTime * 0.9 + tonePatch * 14.0);
+      float foam = 1.0 - smoothstep(lap, lap + 0.32, shore + (lace - 0.5) * 0.5);
+      float roll = fract(uTime * 0.07 + tonePatch * 1.7);
+      float line = abs(shore + (lace - 0.5) * 0.7 - (2.6 - 2.3 * roll));
+      foam = max(foam, (1.0 - smoothstep(0.02, 0.13, line)) * smoothstep(0.42, 0.7, lace) * roll * (1.0 - roll) * 3.2);
+      vec3 foamCol = mix(mix(vec3(0.90, 0.94, 0.93), vec3(0.98, 0.84, 0.74), uDusk) * mix(0.72, 1.0, sunLit), vec3(0.13, 0.17, 0.24), uNight);
+      col = mix(col, foamCol, clamp(foam, 0.0, 1.0) * 0.8);
     }
 
     // lamplight on the water: a soft pool under each lamp and the glints of
@@ -245,7 +276,8 @@ const SIZE = 2 * (WATER_FOG.far + 25);
 const SEGMENTS = 56;
 const CELL = SIZE / SEGMENTS;
 
-export default function Water() {
+/** `shores`: shallows and foam round the islands of the Ilha map. */
+export default function Water({ shores = false }: { shores?: boolean }) {
   const material = useRef<THREE.ShaderMaterial>(null);
   const mesh = useRef<THREE.Mesh>(null);
   const skirt = useRef<THREE.Mesh>(null);
@@ -272,11 +304,13 @@ export default function Water() {
       uDusk: { value: 0 },
       ...cloudUniforms(),
       uRipples: { value: getWaterRipples() },
+      uShore: { value: shores ? shoreTexture() : null },
+      uShoreOn: { value: shores ? 1 : 0 },
       uBeaconWorld: { value: new THREE.Vector3() },
       uBeaconHeading: { value: 0 },
       uBeaconLevel: { value: 0 },
     }),
-    []
+    [shores]
   );
 
   useFrame((state) => {

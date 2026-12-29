@@ -13,7 +13,10 @@ export const MODELS = {
   lamp: "/models/street-lamp.glb",
 } as const;
 
-/** Start every download as soon as the scene module loads. */
-export function preloadModels() {
-  Object.values(MODELS).forEach((url) => useGLTF.preload(url));
-}
+const preload = (urls: string[]) => urls.forEach((url) => useGLTF.preload(url));
+
+/** Start the downloads both maps need as soon as the scene module loads. */
+export const preloadModels = () => preload([MODELS.bridge, MODELS.church, MODELS.lamp]);
+
+/** The city's trees: 800 KB that only the Aveiro map asks for. */
+export const preloadCityModels = () => preload([MODELS.treeA, MODELS.treeB, MODELS.bush]);

@@ -9,7 +9,6 @@ import City from "@/components/three/City";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import Landmark from "@/components/three/Landmarks";
 import PortDock from "@/components/three/PortDock";
-import { PlacedProps } from "@/components/three/props";
 import Moliceiro, { AmbientBoats } from "@/components/three/Moliceiro";
 import { preloadModels } from "@/lib/models";
 import { installLampLighting } from "@/lib/lampLights";
@@ -159,11 +158,7 @@ export default function Scene({
         <Lightformer intensity={0.6} position={[-6, 1, -4]} scale={[8, 8, 1]} color="#9fb6d8" />
       </Environment>
 
-      <Water />
-      {/* every <Tree>/<Bush> of the landmarks and islands, instanced */}
-      <Suspense fallback={null}>
-        <PlacedProps />
-      </Suspense>
+      <Water key={map.id} shores={map.id === "island"} />
       {map.id === "island" ? (
         <City />
       ) : (

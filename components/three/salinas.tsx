@@ -30,14 +30,14 @@ const BOARD = "#5b4a35";
 
 // ── the marsh ───────────────────────────────────────────────────────────────
 
-function outline(a: number) {
+export function outline(a: number) {
   return 7.35 - 0.2 * Math.max(0, Math.sin(a)) + 0.24 * Math.sin(a * 2 + 0.6) + 0.17 * Math.sin(a * 5 + 1) + 0.08 * Math.sin(a * 9);
 }
 
 const inwardAt = (x: number, z: number) => outline(Math.atan2(z, x)) - Math.hypot(x, z);
 
 /** Flat inside, with a grassy bank all round that slumps into the ria. */
-function groundY(x: number, z: number) {
+export function groundY(x: number, z: number) {
   const d = inwardAt(x, z);
   const bank = 0.2 * Math.exp(-(((d - 1.35) / 0.4) ** 2)) * smoothstep(Math.abs(x), 0.7, 1.4);
   return SEABED * (1 - smoothstep(d, 0, 1.25)) + bank;
