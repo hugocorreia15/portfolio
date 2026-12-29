@@ -10,6 +10,7 @@ import { getWindowGlassMaterial } from "@/lib/nightMaterials";
 import { mulberry32 } from "@/lib/ports";
 import { NO_MIRROR_LAYER } from "@/lib/reflection";
 import { getSurface, getTexture } from "@/lib/textures";
+import { strut } from "@/lib/scenery";
 import { Lamppost } from "@/components/three/props";
 import { Flamingos } from "@/components/three/wildlife";
 
@@ -204,13 +205,7 @@ function saltTable(b: MeshBuilder, x: number, z: number, rotY: number) {
 /** A marnoto in straw hat and rolled trousers, pulling salt with his rodo. */
 function marnoto(b: MeshBuilder, x: number, z: number, rotY: number, shirt: string) {
   const skin = "#b77f5c";
-  const limb = (from: V3, to: V3, r0: number, r1: number, color: string) => {
-    const [a, c] = [new THREE.Vector3(...from), new THREE.Vector3(...to)];
-    const dir = c.clone().sub(a);
-    const g = new THREE.CylinderGeometry(r1, r0, dir.length(), 7);
-    g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize()));
-    b.add(g.translate((from[0] + to[0]) / 2, (from[1] + to[1]) / 2, (from[2] + to[2]) / 2), color);
-  };
+  const limb = (from: V3, to: V3, r0: number, r1: number, color: string) => strut(b, from, to, r0, r1, color, 7);
   b.at([x, BRINE - 0.01, z], () => {
     for (const k of [-1, 1]) {
       const foot: V3 = [k * 0.075, 0, k * 0.09];

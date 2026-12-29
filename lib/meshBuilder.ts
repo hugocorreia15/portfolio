@@ -24,6 +24,9 @@ export class MeshBuilder {
   private m = new THREE.Matrix4();
   private stack: THREE.Matrix4[] = [];
 
+  /** `tile`: texture repeats per unit, laid flat on every face that brings no uvs. */
+  constructor(private tile = 0) {}
+
   /** Run `draw` with everything moved (and turned about y, then z). */
   at([x, y, z]: V3, draw: () => void, rotY = 0, rotZ = 0) {
     this.stack.push(this.m.clone());
@@ -41,12 +44,15 @@ export class MeshBuilder {
     _b.set(...corners[corners.length - 1]).sub(_v);
     _n.crossVectors(_a, _b).transformDirection(this.m);
     _c.set(color);
+    const flat = Math.abs(_n.y) > 0.7;
     corners.forEach((p, i) => {
       _v.set(...p).applyMatrix4(this.m);
       this.pos.push(_v.x, _v.y, _v.z);
       this.nor.push(_n.x, _n.y, _n.z);
       this.col.push(_c.r, _c.g, _c.b);
-      this.uv.push(...(uvs?.[i] ?? [0, 0]));
+      if (uvs) this.uv.push(...uvs[i]);
+      else if (flat) this.uv.push(_v.x * this.tile, _v.z * this.tile);
+      else this.uv.push((_v.x * _n.z - _v.z * _n.x) * this.tile, _v.y * this.tile);
       if (i > 1) this.idx.push(base, base + i - 1, base + i);
     });
   }
@@ -62,10 +68,10 @@ export class MeshBuilder {
     if (!skip.includes("d")) this.poly([[x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1]], color);
   }
 
-  /** Any three.js geometry, in one colour. */
-  add(geometry: THREE.BufferGeometry, color: THREE.ColorRepresentation) {
+  /** Any three.js geometry, in one colour; `repeat` scales its own uvs. */
+  add(geometry: THREE.BufferGeometry, color: THREE.ColorRepresentation, repeat?: V2) {
     const base = this.pos.length / 3;
-    const { position, normal } = geometry.attributes;
+    const { position, normal, uv } = geometry.attributes;
     _c.set(color);
     for (let i = 0; i < position.count; i++) {
       _v.fromBufferAttribute(position, i).applyMatrix4(this.m);
@@ -73,7 +79,8 @@ export class MeshBuilder {
       this.pos.push(_v.x, _v.y, _v.z);
       this.nor.push(_n.x, _n.y, _n.z);
       this.col.push(_c.r, _c.g, _c.b);
-      this.uv.push(0, 0);
+      if (repeat) this.uv.push(uv.getX(i) * repeat[0], uv.getY(i) * repeat[1]);
+      else this.uv.push(0, 0);
     }
     const index = geometry.index;
     const n = index ? index.count : position.count;

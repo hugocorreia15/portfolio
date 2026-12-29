@@ -35,7 +35,7 @@ export function islandGround(
   }
   const c = new THREE.Color();
   for (let i = 0; i < pos.length; i += 3) {
-tint(c, pos[i], pos[i + 1], pos[i + 2]);
+    tint(c, pos[i], pos[i + 1], pos[i + 2]);
     col.push(c.r, c.g, c.b);
     uv.push(pos[i] * 0.4, pos[i + 2] * 0.4);
   }

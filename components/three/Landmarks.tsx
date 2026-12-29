@@ -10,9 +10,11 @@ import type { PortDef } from "@/lib/ports";
 import { getSurface, getTexture } from "@/lib/textures";
 import { getWindowGlassMaterial } from "@/lib/nightMaterials";
 import { registerLamps } from "@/lib/lampLights";
-import { Barrel, Bench, Bush, Crates, Lamppost, Planter, Tree } from "@/components/three/props";
+import { Bench, Bush, Crates, Lamppost, Planter, Tree } from "@/components/three/props";
 import { type BuildingItem, Buildings } from "@/components/three/buildings";
 import CostaNova from "@/components/three/costaNova";
+import Ria from "@/components/three/ria";
+import Rossio from "@/components/three/rossio";
 import Salinas from "@/components/three/salinas";
 
 const _bd = new THREE.Vector3();
@@ -359,40 +361,10 @@ function Lighthouse() {
 }
 
 /** Landmarks that still share the round platform. */
-type GenericId = Exclude<PortDef["id"], "projects" | "skills">;
+type GenericId = Exclude<PortDef["id"], "projects" | "skills" | "about" | "experience">;
 
 function LandmarkContent({ id }: { id: GenericId }) {
   switch (id) {
-    case "about":
-      return (
-        <group>
-          <Buildings
-            style="ribeira"
-            items={[
-              at(-2.75, -1.0, 2, 2, "#f6dc7a", { chimney: true }),
-              at(2.75, -0.8, 2, 2, "#f3a283", { chimney: true }),
-            ]}
-          />
-          <Buildings style="azulejo" items={[at(0, -1.3, 2, 3, "#2f62b3")]} />
-          <Tree position={[4.6, 0, 1.6]} />
-          <Tree position={[-4.6, 0, 1.4]} s={0.85} />
-        </group>
-      );
-    case "experience":
-      return (
-        <group>
-          <Buildings
-            style="artenova"
-            items={[
-              at(-3.45, -1.2, 2, 2, "#f0e2c4", { chimney: true }),
-              at(-1.15, -1.2, 2, 3, "#cfe3d0"),
-              at(1.15, -1.2, 2, 3, "#f1cdcd"),
-              at(3.45, -1.2, 2, 2, "#cfdcef", { chimney: true }),
-            ]}
-          />
-          <Tree position={[5.2, 0, 1.6]} s={0.9} />
-        </group>
-      );
     case "publications":
       return <Factory />;
     case "education":
@@ -434,6 +406,18 @@ export default function Landmark({ port, inland = false }: { port: PortDef; inla
       </group>
     );
   }
+  if (port.id === "about" || port.id === "experience") {
+    // modelled at radius 7; Aveiro's quays leave less room
+    return (
+      <group
+        position={[port.landmarkPos.x, 0.64, port.landmarkPos.z]}
+        rotation-y={port.faceIn}
+        scale={(port.platformR ?? 7) / 7}
+      >
+        {port.id === "about" ? <Ria /> : <Rossio />}
+      </group>
+    );
+  }
   return <GenericLandmark port={port} id={port.id} />;
 }
 
@@ -442,9 +426,8 @@ function GenericLandmark({ port, id }: { port: PortDef; id: GenericId }) {
   const r = port.platformR ?? 7;
   const contentScale = Math.min(1, r / 6.2);
   const dress = {
-    barrels: ["about", "experience"].includes(port.id),
-    crates: ["experience", "contact", "publications"].includes(port.id),
-    planter: ["education", "about", "contact", "publications"].includes(port.id),
+    crates: ["contact", "publications"].includes(port.id),
+    planter: ["education", "contact", "publications"].includes(port.id),
   };
   return (
     <group position={[port.landmarkPos.x, 0, port.landmarkPos.z]} rotation-y={port.faceIn}>
@@ -460,7 +443,6 @@ function GenericLandmark({ port, id }: { port: PortDef; id: GenericId }) {
         <Bush position={[r * 0.5, 0, -r * 0.62]} s={0.9} />
         <Bush position={[-r * 0.28, 0, -r * 0.7]} s={1.1} />
         <Tree position={[-r * 0.74, 0, r * 0.05]} s={0.85} />
-        {dress.barrels && <Barrel position={[-r * 0.5, 0, r * 0.56]} s={0.9} />}
         {dress.crates && <Crates position={[r * 0.44, 0, r * 0.56]} rotY={0.4} s={0.9} />}
         {dress.planter && <Planter position={[-r * 0.2, 0, r * 0.82]} s={0.9} />}
       </group>

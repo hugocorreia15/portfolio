@@ -6,6 +6,7 @@ import { MeshBuilder } from "@/lib/meshBuilder";
 import { Foliage, foliageMaterial, grassTuft } from "@/lib/foliage";
 import { door, type Parts, pitchedRoof, PLANKS, railing, sash, STONE, stripedWall, WHITE } from "@/lib/houseParts";
 import { islandGround, SEABED } from "@/lib/islandGround";
+import { GREYS, palmCrown, palmTrunk, rock } from "@/lib/scenery";
 import { getWindowGlassMaterial } from "@/lib/nightMaterials";
 import { mulberry32 } from "@/lib/ports";
 import { NO_MIRROR_LAYER } from "@/lib/reflection";
@@ -265,27 +266,12 @@ function dunePath(b: MeshBuilder) {
 /** Riprap armouring the island's right shoulder. */
 function rocks(b: MeshBuilder) {
   const rnd = mulberry32(404);
-  const v = new THREE.Vector3();
-  const greys = ["#8f8a80", "#a29c90", "#7b766d", "#b0a999"];
   for (let i = 0; i < 34; i++) {
     const a = lerp(-0.12, 0.78, rnd());
     const r = outline(a) - 0.45 - rnd() * 1.25;
     const s = 0.3 + rnd() * 0.32;
-    const g = new THREE.IcosahedronGeometry(s, 0);
-    const pos = g.attributes.position;
-    const seed = rnd() * 50;
-    for (let k = 0; k < pos.count; k++) {
-      v.fromBufferAttribute(pos, k);
-      // the same corner must move the same way in every face that shares it
-      const h = Math.sin(Math.round(v.x * 99) * 1.3 + Math.round(v.y * 99) * 2.1 + Math.round(v.z * 99) * 3.7 + seed);
-      v.multiplyScalar(1 + h * 0.2);
-      pos.setXYZ(k, v.x * 1.15, v.y * 0.78, v.z);
-    }
-    g.rotateY(rnd() * 6.28);
-    g.computeVertexNormals();
     const [x, z] = [Math.cos(a) * r, Math.sin(a) * r];
-    g.translate(x, Math.max(groundY(x, z), -0.85) + s * 0.25, z);
-    b.add(g, greys[i % greys.length]);
+    rock(b, [x, Math.max(groundY(x, z), -0.85) + s * 0.25, z], s, rnd() * 50, rnd() * 6.28, GREYS[i % GREYS.length]);
   }
 }
 
@@ -321,59 +307,6 @@ const PALMS: Array<[number, number, number]> = [
   [5.55, 1.95, 3.2],
 ];
 
-const palmLean = (k: number) => 0.32 * k * k;
-
-function palmTrunk(b: MeshBuilder, [x, z, h]: [number, number, number], side: number) {
-  const n = 9;
-  for (let i = 0; i < n; i++) {
-    const k = i / n;
-    const r = lerp(0.17, 0.11, k);
-    // each ring flares a little over the next: the scars of old fronds
-    const g = new THREE.CylinderGeometry(r * 1.16, r * 0.94, h / n + 0.01, 8, 1, true);
-    g.translate(x + palmLean(k) * side, groundY(x, z) + (i + 0.5) * (h / n) - 0.05, z);
-    b.add(g, i % 2 ? "#8b7355" : "#7a6347");
-  }
-}
-
-function palmCrowns() {
-  const f = new Foliage();
-  const rnd = mulberry32(12);
-  const dark = new THREE.Color("#3f6b34");
-  const light = new THREE.Color("#7fa04c");
-  const dry = new THREE.Color("#a08d55");
-  PALMS.forEach(([x, z, h], pi) => {
-    const cx = x + palmLean(1) * (pi ? -1 : 1);
-    const cy = groundY(x, z) + h - 0.05;
-    const count = 20;
-    for (let i = 0; i < count; i++) {
-      const a = i * 2.399 + rnd() * 0.3;
-      const old = i / count; // later fronds are older and hang lower
-      const len = 1.0 + rnd() * 0.28;
-      const lift = lerp(1.15, -0.25, old);
-      const [dx, dz] = [Math.cos(a), Math.sin(a)];
-      const rib = (t: number): V3 => [
-        cx + dx * len * t * lerp(0.75, 1, old),
-        cy + len * (lift * t - 1.05 * t * t),
-        z + dz * len * t * lerp(0.75, 1, old),
-      ];
-      const tone = old > 0.86 ? dry : dark;
-      const leaves = 11;
-      for (let k = 1; k <= leaves; k++) {
-        const t = k / leaves;
-        const p0 = rib(t - 0.07);
-        const p1 = rib(t);
-        const reach = 0.36 * Math.sin(Math.PI * (0.16 + t * 0.8));
-        for (const s of [-1, 1]) {
-          const e = rib(Math.min(t + 0.16, 1.12));
-          const tip: V3 = [e[0] - dz * s * reach, e[1] - reach * 0.45, e[2] + dx * s * reach];
-          f.tri([p0, p1, tip], [tone, tone, old > 0.86 ? dry : light], [t * 0.5, t * 0.5, t], [dx * 0.35, 0.87, dz * 0.35]);
-        }
-      }
-    }
-  });
-  return f.build();
-}
-
 // ── component ───────────────────────────────────────────────────────────────
 
 function buildIsland() {
@@ -403,7 +336,13 @@ function buildIsland() {
   rocks(riprap);
   bench(p.solid, -2.5, 0.1);
   bench(p.solid, 2.7, -0.1);
-  PALMS.forEach((palm, i) => palmTrunk(p.solid, palm, i ? -1 : 1));
+  const crowns = new Foliage();
+  const rnd = mulberry32(12);
+  PALMS.forEach(([x, z, h], i) => {
+    const foot: V3 = [x, groundY(x, z), z];
+    palmTrunk(p.solid, foot, h, i ? -1 : 1);
+    palmCrown(crowns, rnd, foot, h, i ? -1 : 1);
+  });
   return {
     solid: p.solid.build(),
     rocks: riprap.build(),
@@ -412,7 +351,7 @@ function buildIsland() {
     sand: sandGeometry(),
     promenade: promenadeGeometry(),
     grass: grassGeometry(),
-    palms: palmCrowns(),
+    palms: crowns.build(),
   };
 }
 
