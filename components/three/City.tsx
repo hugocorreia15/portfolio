@@ -176,7 +176,7 @@ function MainIsland() {
   return (
     <group position={[-1, 0, 1]}>
       <group scale-y={0.74 / 0.64}>
-        <Platform r={14.6} sandy={false} />
+        <Platform r={14.6} />
       </group>
       {/* the real Igreja das Barrocas is the town centrepiece (chapel = fallback) */}
       <ModelPlacement

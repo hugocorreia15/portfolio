@@ -12,7 +12,8 @@ import { getWindowGlassMaterial } from "@/lib/nightMaterials";
 import { registerLamps } from "@/lib/lampLights";
 import { Barrel, Bench, Bush, Crates, Lamppost, Planter, Tree } from "@/components/three/props";
 import { type BuildingItem, Buildings } from "@/components/three/buildings";
-import { Flamingos } from "@/components/three/wildlife";
+import CostaNova from "@/components/three/costaNova";
+import Salinas from "@/components/three/salinas";
 
 const _bd = new THREE.Vector3();
 const _bq = new THREE.Quaternion();
@@ -25,81 +26,6 @@ const at = (
   tint: string,
   extra: Partial<BuildingItem> = {}
 ): BuildingItem => ({ x, y: 0, z, rotY: 0, bays, depth: 2, floors, tint, ...extra });
-
-// ── salinas ─────────────────────────────────────────────────────────────────
-
-/** A shallow evaporation pan: clay rim and a sheet of glassy brine. */
-function SaltPan({
-  position,
-  w,
-  d,
-  brine = "#cfe4e0",
-}: {
-  position: [number, number, number];
-  w: number;
-  d: number;
-  brine?: string;
-}) {
-  return (
-    <group position={position}>
-      <mesh position-y={0.06} receiveShadow>
-        <boxGeometry args={[w, 0.12, d]} />
-        <meshStandardMaterial color="#b49c74" roughness={1} />
-      </mesh>
-      <mesh position-y={0.125} rotation-x={-Math.PI / 2}>
-        <planeGeometry args={[w - 0.22, d - 0.22]} />
-        <meshStandardMaterial color={brine} roughness={0.08} metalness={0.2} envMapIntensity={1.4} />
-      </mesh>
-    </group>
-  );
-}
-
-export function SaltHeap({
-  position,
-  r,
-  h,
-}: {
-  position: [number, number, number];
-  r: number;
-  h: number;
-}) {
-  return (
-    <mesh position={[position[0], position[1] + h / 2, position[2]]} castShadow receiveShadow>
-      <coneGeometry args={[r, h, 18, 3]} />
-      <meshStandardMaterial color="#fbfaf5" roughness={0.75} map={getTexture("sand", 2, 2)} />
-    </mesh>
-  );
-}
-
-function Salinas() {
-  return (
-    <group>
-      <SaltPan position={[-2.5, 0, -2.3]} w={3} d={2.2} />
-      <SaltPan position={[0.75, 0, -2.3]} w={3} d={2.2} brine="#d9e6d8" />
-      <SaltPan position={[-2.5, 0, 0.2]} w={3} d={2.2} brine="#e3dcd0" />
-      <SaltPan position={[0.75, 0, 0.2]} w={3} d={2.2} />
-      {/* raked salt drying in heaps along the bank */}
-      <SaltHeap position={[3.3, 0, 0.9]} r={0.85} h={1.15} />
-      <SaltHeap position={[2.4, 0, 1.9]} r={0.6} h={0.82} />
-      <SaltHeap position={[4.2, 0, 1.9]} r={0.55} h={0.72} />
-      {/* plank walkway between the pans */}
-      <mesh position={[-0.88, 0.07, -1.05]}>
-        <boxGeometry args={[6.6, 0.06, 0.32]} />
-        <meshStandardMaterial color="#9c7a4f" {...getSurface("wood", 2, 0.3)} />
-      </mesh>
-      <Buildings style="armazem" items={[at(3.7, -2.2, 2, 1, "#ffffff", { depth: 2 })]} />
-      <Flamingos
-        spots={[
-          { position: [-3.1, 0.12, -2.6], rotY: 0.6 },
-          { position: [-2.2, 0.12, -1.9], rotY: 2.4 },
-          { position: [1.2, 0.12, -2.7], rotY: -1.2 },
-          { position: [-1.9, 0.12, 0.5], rotY: 1.8 },
-          { position: [0.3, 0.12, 0.6], rotY: -2.6 },
-        ]}
-      />
-    </group>
-  );
-}
 
 // ── the old ceramics factory (Publications) ─────────────────────────────────
 
@@ -432,7 +358,10 @@ function Lighthouse() {
   );
 }
 
-function LandmarkContent({ id }: { id: PortDef["id"] }) {
+/** Landmarks that still share the round platform. */
+type GenericId = Exclude<PortDef["id"], "projects" | "skills">;
+
+function LandmarkContent({ id }: { id: GenericId }) {
   switch (id) {
     case "about":
       return (
@@ -466,22 +395,6 @@ function LandmarkContent({ id }: { id: PortDef["id"] }) {
       );
     case "publications":
       return <Factory />;
-    case "projects":
-      return (
-        <group>
-          <Buildings
-            style="palheiro"
-            items={[
-              at(-2.9, -0.7, 2, 2, "#c8402c"),
-              at(0, -1.2, 2, 2, "#2e6fb0"),
-              at(2.9, -0.6, 2, 2, "#2e8b57"),
-            ]}
-          />
-          <Tree position={[4.9, 0, 1.4]} s={0.8} />
-        </group>
-      );
-    case "skills":
-      return <Salinas />;
     case "education":
       return <University />;
     case "contact":
@@ -489,8 +402,8 @@ function LandmarkContent({ id }: { id: PortDef["id"] }) {
   }
 }
 
-/** Landmark island: dressed-stone quay wall, calçada (or sand) on top. */
-export function Platform({ r, sandy }: { r: number; sandy: boolean }) {
+/** Landmark island: dressed-stone quay wall, calçada on top. */
+export function Platform({ r }: { r: number }) {
   const materials = useMemo(() => {
     const side = new THREE.MeshStandardMaterial({
       color: "#d6cdbb",
@@ -500,11 +413,9 @@ export function Platform({ r, sandy }: { r: number; sandy: boolean }) {
     // the top is flush with Aveiro's quays (LAND_Y): a depth offset keeps the
     // plaza on top instead of flickering against the city ground
     const flush = { polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 };
-    const top = sandy
-      ? new THREE.MeshStandardMaterial({ color: "#ecdfbe", roughness: 1, map: getTexture("sand", 5, 5), ...flush })
-      : new THREE.MeshStandardMaterial({ color: "#f2ede2", ...getSurface("calcada", r * 0.36, r * 0.36), ...flush });
+    const top = new THREE.MeshStandardMaterial({ color: "#f2ede2", ...getSurface("calcada", r * 0.36, r * 0.36), ...flush });
     return [side, top, side];
-  }, [r, sandy]);
+  }, [r]);
   return (
     // the wall runs well below the waterline: the swell dips to about -0.33,
     // and a wall ending at 0 opened a flickering gap under every island
@@ -514,20 +425,32 @@ export function Platform({ r, sandy }: { r: number; sandy: boolean }) {
   );
 }
 
-export default function Landmark({ port }: { port: PortDef }) {
-  const isSalinas = port.id === "skills";
+export default function Landmark({ port, inland = false }: { port: PortDef; inland?: boolean }) {
+  if (port.id === "projects" || port.id === "skills") {
+    // these bring their own ground, planting and furniture
+    return (
+      <group position={[port.landmarkPos.x, 0, port.landmarkPos.z]} rotation-y={port.faceIn}>
+        {port.id === "projects" ? <CostaNova inland={inland} /> : <Salinas />}
+      </group>
+    );
+  }
+  return <GenericLandmark port={port} id={port.id} />;
+}
+
+/** The shared round island: platform, landmark and quayside dressing. */
+function GenericLandmark({ port, id }: { port: PortDef; id: GenericId }) {
   const r = port.platformR ?? 7;
   const contentScale = Math.min(1, r / 6.2);
   const dress = {
-    barrels: ["about", "experience", "projects", "skills"].includes(port.id),
-    crates: ["experience", "projects", "contact", "publications"].includes(port.id),
+    barrels: ["about", "experience"].includes(port.id),
+    crates: ["experience", "contact", "publications"].includes(port.id),
     planter: ["education", "about", "contact", "publications"].includes(port.id),
   };
   return (
     <group position={[port.landmarkPos.x, 0, port.landmarkPos.z]} rotation-y={port.faceIn}>
-      <Platform r={r} sandy={isSalinas} />
+      <Platform r={r} />
       <group position-y={0.64} scale={contentScale}>
-        <LandmarkContent id={port.id} />
+        <LandmarkContent id={id} />
       </group>
       {/* quayside dressing — lamps, seating, greenery and clutter on every island */}
       <group position-y={0.64}>
@@ -536,7 +459,7 @@ export default function Landmark({ port }: { port: PortDef }) {
         <Bush position={[-r * 0.62, 0, -r * 0.4]} />
         <Bush position={[r * 0.5, 0, -r * 0.62]} s={0.9} />
         <Bush position={[-r * 0.28, 0, -r * 0.7]} s={1.1} />
-        {!isSalinas && <Tree position={[-r * 0.74, 0, r * 0.05]} s={0.85} />}
+        <Tree position={[-r * 0.74, 0, r * 0.05]} s={0.85} />
         {dress.barrels && <Barrel position={[-r * 0.5, 0, r * 0.56]} s={0.9} />}
         {dress.crates && <Crates position={[r * 0.44, 0, r * 0.56]} rotY={0.4} s={0.9} />}
         {dress.planter && <Planter position={[-r * 0.2, 0, r * 0.82]} s={0.9} />}

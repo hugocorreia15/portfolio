@@ -3,6 +3,8 @@
 import { useLayoutEffect, useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import { tinted } from "@/lib/geometry";
 import { DAY } from "@/lib/daynight";
 import { driveMaterial } from "@/lib/nightMaterials";
 import { mulberry32 } from "@/lib/ports";
@@ -12,93 +14,105 @@ import { NO_MIRROR_LAYER } from "@/lib/reflection";
 
 const PINK = "#f19bb0";
 
-/** A greater flamingo wading in the salt pans — the Ria is full of them. */
-function Flamingo({ seed }: { seed: number }) {
-  const neck = useRef<THREE.Group>(null);
-  const body = useRef<THREE.Group>(null);
-  const { neckGeo, phase, feeding } = useMemo(() => {
-    const curve = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(0, 0, 0),
-      new THREE.Vector3(0, 0.22, 0.06),
-      new THREE.Vector3(0, 0.4, -0.04),
-      new THREE.Vector3(0, 0.55, 0.06),
-    ]);
-    const r = mulberry32(seed);
-    return {
-      neckGeo: new THREE.TubeGeometry(curve, 12, 0.035, 6),
-      phase: r() * Math.PI * 2,
-      feeding: r() > 0.5,
-    };
-  }, [seed]);
+const LEG = "#e48ea2";
+const ball = (r: number, x: number, y: number, z: number, sx = 1, sy = 1, sz = 1) =>
+  new THREE.SphereGeometry(r, 10, 8).scale(sx, sy, sz).translate(x, y, z);
 
-  useFrame((state) => {
-    const t = state.clock.elapsedTime + phase;
-    if (neck.current) {
-      // feeders dip their heads into the brine; the others look about
-      neck.current.rotation.x = feeding ? 1.1 + Math.sin(t * 0.7) * 0.35 : Math.sin(t * 0.4) * 0.15;
-      neck.current.rotation.y = feeding ? 0 : Math.sin(t * 0.3) * 0.5;
-    }
-    if (body.current) body.current.position.y = 0.62 + Math.sin(t * 1.3) * 0.01;
-  });
+/** Legs, body and folded wing, merged and vertex-coloured. */
+const FLAMINGO_BODY = mergeGeometries([
+  tinted(new THREE.CylinderGeometry(0.012, 0.012, 0.62, 4).translate(0.04, 0.31, 0), LEG),
+  tinted(new THREE.CylinderGeometry(0.012, 0.012, 0.62, 4).rotateX(0.12).translate(-0.04, 0.31, 0.03), LEG),
+  tinted(ball(1, 0, 0.62, 0, 0.13, 0.11, 0.24), PINK),
+  tinted(ball(1, 0, 0.64, -0.17, 0.1, 0.05, 0.1), "#2a2326"),
+]);
 
-  return (
-    <group scale={1.1}>
-      {/* legs: one tucked up now and then */}
-      <mesh position={[0.04, 0.31, 0]}>
-        <cylinderGeometry args={[0.012, 0.012, 0.62, 4]} />
-        <meshStandardMaterial color="#e48ea2" roughness={0.8} />
-      </mesh>
-      <mesh position={[-0.04, feeding ? 0.31 : 0.45, 0]}>
-        <cylinderGeometry args={[0.012, 0.012, feeding ? 0.62 : 0.34, 4]} />
-        <meshStandardMaterial color="#e48ea2" roughness={0.8} />
-      </mesh>
-      <group ref={body} position-y={0.62}>
-        <mesh scale={[0.13, 0.11, 0.24]} castShadow>
-          <sphereGeometry args={[1, 12, 10]} />
-          <meshStandardMaterial color={PINK} roughness={0.9} />
-        </mesh>
-        {/* black flight feathers along the folded wing */}
-        <mesh position={[0, 0.02, -0.17]} scale={[0.1, 0.05, 0.1]}>
-          <sphereGeometry args={[1, 8, 6]} />
-          <meshStandardMaterial color="#2a2326" roughness={0.9} />
-        </mesh>
-        <group ref={neck} position={[0, 0.06, 0.18]}>
-          <mesh geometry={neckGeo}>
-            <meshStandardMaterial color={PINK} roughness={0.9} />
-          </mesh>
-          <group position={[0, 0.57, 0.08]}>
-            <mesh>
-              <sphereGeometry args={[0.055, 10, 8]} />
-              <meshStandardMaterial color={PINK} roughness={0.9} />
-            </mesh>
-            {/* bent beak, pale with a black tip */}
-            <mesh position={[0, -0.03, 0.07]} rotation-x={2.0}>
-              <coneGeometry args={[0.025, 0.11, 6]} />
-              <meshStandardMaterial color="#f3e6e0" roughness={0.6} />
-            </mesh>
-            <mesh position={[0, -0.075, 0.1]} rotation-x={2.4}>
-              <coneGeometry args={[0.016, 0.05, 6]} />
-              <meshStandardMaterial color="#1d1b1c" roughness={0.6} />
-            </mesh>
-          </group>
-        </group>
-      </group>
-    </group>
-  );
-}
+/** S-curved neck, head and bent beak, about the shoulder. */
+const FLAMINGO_NECK = mergeGeometries([
+  tinted(
+    new THREE.TubeGeometry(
+      new THREE.CatmullRomCurve3([
+        new THREE.Vector3(0, 0, 0),
+        new THREE.Vector3(0, 0.22, 0.06),
+        new THREE.Vector3(0, 0.4, -0.04),
+        new THREE.Vector3(0, 0.55, 0.06),
+      ]),
+      12,
+      0.035,
+      6
+    ),
+    PINK
+  ),
+  tinted(ball(0.055, 0, 0.57, 0.08), PINK),
+  tinted(new THREE.ConeGeometry(0.025, 0.11, 6).rotateX(2).translate(0, 0.54, 0.15), "#f3e6e0"),
+  tinted(new THREE.ConeGeometry(0.016, 0.05, 6).rotateX(2.4).translate(0, 0.495, 0.18), "#1d1b1c"),
+]);
 
+const _root = new THREE.Matrix4();
+const _neck = new THREE.Matrix4();
+const _euler = new THREE.Euler();
+const FLAMINGO_SCALE = 0.78;
+
+/** Greater flamingos wading in the salt pans — the Ria is full of them.
+ *  The whole flock is two draw calls: bodies, and necks that move. */
 export function Flamingos({
   spots,
 }: {
   spots: Array<{ position: [number, number, number]; rotY: number }>;
 }) {
+  const bodies = useRef<THREE.InstancedMesh>(null);
+  const necks = useRef<THREE.InstancedMesh>(null);
+  const birds = useMemo(
+    () =>
+      spots.map((s, i) => {
+        const r = mulberry32(i * 31 + 7);
+        return {
+          matrix: new THREE.Matrix4()
+            .makeRotationY(s.rotY)
+            .scale(new THREE.Vector3().setScalar(FLAMINGO_SCALE))
+            .setPosition(...s.position),
+          phase: r() * Math.PI * 2,
+          feeding: r() > 0.5,
+        };
+      }),
+    [spots]
+  );
+
+  useLayoutEffect(() => {
+    birds.forEach((b, i) => {
+      bodies.current?.setMatrixAt(i, b.matrix);
+      necks.current?.setMatrixAt(i, b.matrix);
+    });
+    for (const inst of [bodies.current, necks.current]) {
+      if (!inst) continue;
+      inst.instanceMatrix.needsUpdate = true;
+      inst.computeBoundingSphere();
+      // room for the necks to swing
+      if (inst.boundingSphere) inst.boundingSphere.radius += 1;
+    }
+  }, [birds]);
+
+  useFrame((state) => {
+    const inst = necks.current;
+    if (!inst) return;
+    birds.forEach((b, i) => {
+      const t = state.clock.elapsedTime + b.phase;
+      // feeders dip their heads into the brine; the others look about
+      if (b.feeding) _euler.set(2.15 + Math.sin(t * 0.7) * 0.3, 0, 0);
+      else _euler.set(Math.sin(t * 0.4) * 0.15, Math.sin(t * 0.3) * 0.5, 0);
+      _neck.makeRotationFromEuler(_euler).setPosition(0, 0.68, 0.18);
+      inst.setMatrixAt(i, _root.multiplyMatrices(b.matrix, _neck));
+    });
+    inst.instanceMatrix.needsUpdate = true;
+  });
+
   return (
     <>
-      {spots.map((s, i) => (
-        <group key={i} position={s.position} rotation-y={s.rotY}>
-          <Flamingo seed={i * 31 + 7} />
-        </group>
-      ))}
+      <instancedMesh ref={bodies} args={[FLAMINGO_BODY, undefined, spots.length]} castShadow>
+        <meshStandardMaterial vertexColors roughness={0.9} />
+      </instancedMesh>
+      <instancedMesh ref={necks} args={[FLAMINGO_NECK, undefined, spots.length]}>
+        <meshStandardMaterial vertexColors roughness={0.9} />
+      </instancedMesh>
     </>
   );
 }

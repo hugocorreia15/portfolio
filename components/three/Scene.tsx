@@ -173,7 +173,7 @@ export default function Scene({
       )}
       {map.ports.map((port, i) => (
         <group key={port.id}>
-          <Landmark port={port} />
+          <Landmark port={port} inland={map.kind === "network"} />
           <PortDock
             port={port}
             index={i}

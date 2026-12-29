@@ -71,7 +71,8 @@ export default function PortDock({
     _ndc.set(port.dockPos.x, chipY, port.dockPos.z).project(camera);
     const belowHud = 1 - THREE.MathUtils.smoothstep(_ndc.y, 0.55, 0.72);
     const o =
-      (active || targeted ? 1 : 1 - THREE.MathUtils.smoothstep(d, CHIP_NEAR, CHIP_FAR)) * belowHud;
+      // moored here: the panel and the dock bar name the pier, so clear the view
+      active ? 0 : (targeted ? 1 : 1 - THREE.MathUtils.smoothstep(d, CHIP_NEAR, CHIP_FAR)) * belowHud;
     const q = Math.round(o * 20) / 20; // only touch the DOM when it visibly changes
     if (q === shown.current) return;
     shown.current = q;
