@@ -20,7 +20,7 @@ type V2 = [number, number];
 /** Half the side of the square it covers, and the distance it saturates at. */
 export const SHORE_HALF = 62;
 export const SHORE_RANGE = 7;
-const SIZE = 512;
+const SIZE = 256;
 
 /** Quay level of the landmark islands. */
 const PORT_Y = 0.64;
@@ -70,8 +70,12 @@ export function shoreTexture() {
   const cell = (2 * SHORE_HALF) / SIZE;
   const toCell = (v: number) => Math.min(SIZE - 1, Math.max(0, Math.round((v + SHORE_HALF) / cell - 0.5)));
   for (const shore of shores()) {
+    const n = shore.length;
     const xs = shore.map((p) => p[0]);
     const zs = shore.map((p) => p[1]);
+    const ex = xs.map((x, k) => xs[(k + 1) % n] - x);
+    const ez = zs.map((z, k) => zs[(k + 1) % n] - z);
+    const inv = ex.map((x, k) => 1 / (x * x + ez[k] * ez[k]));
     const [i0, i1] = [toCell(Math.min(...xs) - SHORE_RANGE), toCell(Math.max(...xs) + SHORE_RANGE)];
     const [j0, j1] = [toCell(Math.min(...zs) - SHORE_RANGE), toCell(Math.max(...zs) + SHORE_RANGE)];
     for (let j = j0; j <= j1; j++) {
@@ -80,14 +84,15 @@ export function shoreTexture() {
         const x = (i + 0.5) * cell - SHORE_HALF;
         let best = Infinity;
         let inside = false;
-        for (let k = 0, n = shore.length; k < n; k++) {
-          const [ax, az] = shore[k];
-          const [bx, bz] = shore[k + 1 === n ? 0 : k + 1];
-          const [ex, ez] = [bx - ax, bz - az];
-          const t = Math.min(1, Math.max(0, ((x - ax) * ex + (z - az) * ez) / (ex * ex + ez * ez)));
-          const d = (x - ax - ex * t) ** 2 + (z - az - ez * t) ** 2;
+        for (let k = 0; k < n; k++) {
+          const dx = x - xs[k];
+          const dz = z - zs[k];
+          const t = Math.min(1, Math.max(0, (dx * ex[k] + dz * ez[k]) * inv[k]));
+          const px = dx - ex[k] * t;
+          const pz = dz - ez[k] * t;
+          const d = px * px + pz * pz;
           if (d < best) best = d;
-          if (az > z !== bz > z && x < ((bx - ax) * (z - az)) / (bz - az) + ax) inside = !inside;
+          if (dz < 0 !== dz < ez[k] && dx < (ex[k] * dz) / ez[k]) inside = !inside;
         }
         const v = inside ? 0 : Math.min(255, (Math.sqrt(best) / SHORE_RANGE) * 255);
         if (v < data[j * SIZE + i]) data[j * SIZE + i] = v;
