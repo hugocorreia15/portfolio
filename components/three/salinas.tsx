@@ -302,7 +302,7 @@ export default function Salinas() {
     []
   );
   return (
-    <group position-y={0.64}>
+    <>
       <mesh geometry={g.marsh} material={mats.marsh} receiveShadow />
       <mesh geometry={g.brine} material={mats.brine} receiveShadow layers={NO_MIRROR_LAYER} />
       <mesh geometry={g.solid} material={mats.solid} castShadow receiveShadow />
@@ -311,6 +311,6 @@ export default function Salinas() {
       <mesh geometry={g.grass} material={foliageMaterial()} receiveShadow layers={NO_MIRROR_LAYER} />
       <Lamppost position={[2.55, 0, -2.75]} s={0.9} power={1.6} />
       <Flamingos spots={FLAMINGOS} />
-    </group>
+    </>
   );
 }

@@ -373,7 +373,7 @@ export default function CostaNova({ inland = false }: { inland?: boolean }) {
     };
   }, []);
   return (
-    <group position-y={0.64}>
+    <>
       <mesh geometry={g.sand} material={mats.sand} receiveShadow />
       <mesh geometry={g.promenade} material={mats.promenade} receiveShadow />
       <mesh geometry={g.solid} material={mats.solid} castShadow receiveShadow />
@@ -383,6 +383,6 @@ export default function CostaNova({ inland = false }: { inland?: boolean }) {
       <mesh geometry={g.palms} material={foliageMaterial()} castShadow />
       <mesh geometry={g.grass} material={foliageMaterial()} receiveShadow layers={NO_MIRROR_LAYER} />
       <Lamppost position={[3.95, PROM_TOP, 2.35]} s={0.9} power={1.6} />
-    </group>
+    </>
   );
 }
